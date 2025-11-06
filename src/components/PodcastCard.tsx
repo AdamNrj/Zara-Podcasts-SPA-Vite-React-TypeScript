@@ -1,44 +1,62 @@
-import { Link } from "react-router-dom";
+import { motion } from "framer-motion";
+import type { ITunesEntry } from "../types/itunes";
 
-interface PodcastCardProps {
-  id: string;
-  image: string;
-  title: string;
-  author: string;
-}
+type Props = {
+  podcast: ITunesEntry;
+  onClick?: () => void;
+  img?: string;
+  title?: string;
+  artist?: string;
+};
 
-export default function PodcastCard({
-  id,
-  image,
+export const PodcastCard = ({
+  podcast,
+  onClick,
+  img,
   title,
-  author,
-}: PodcastCardProps) {
+  artist,
+}: Props) => {
+  const id =
+    podcast?.id?.attributes?.["im:id"] ??
+    podcast?.id?.label ??
+    podcast?.["im:id"] ??
+    "";
+
+  const cover =
+    img ??
+    podcast?.["im:image"]?.[2]?.label ??
+    podcast?.["im:image"]?.[1]?.label ??
+    podcast?.["im:image"]?.[0]?.label ??
+    "";
+
+  const name = title ?? podcast?.["im:name"]?.label ?? "Sin título";
+  const author = artist ?? podcast?.["im:artist"]?.label ?? "Autor desconocido";
+
   return (
-    <Link
-      to={`/podcast/${id}`}
-      className="card"
-      style={{ textDecoration: "none", color: "inherit" }}
+    <motion.article
+      layoutId={`img-${id}`}
+      className="podcast-card"
+      whileHover={{ scale: 1.04, y: -4 }}
+      whileTap={{ scale: 0.97 }}
+      onClick={onClick}
+      role="button"
+      aria-label={`Ver detalles de ${name}`}
     >
-      <div
-        className="vstack"
-        style={{ alignItems: "center", textAlign: "center" }}
-      >
-        <img
-          src={image}
-          alt={title}
-          style={{
-            width: 120,
-            height: 120,
-            borderRadius: "50%",
-            objectFit: "cover",
-            marginTop: -56,
-            border: "1px solid #e6e6e6",
-            background: "#fff",
-          }}
-        />
-        <strong>{title}</strong>
-        <span className="small">Autor: {author}</span>
+      <div className="podcast-card__art">
+        {cover ? (
+          <img src={cover} alt={name} loading="lazy" />
+        ) : (
+          <div className="skel" aria-hidden="true" />
+        )}
       </div>
-    </Link>
+      <div className="podcast-card__meta">
+        <h3 className="podcast-card__title" title={name}>
+          {name}
+        </h3>
+        <p className="podcast-card__artist" title={author}>
+          {author}
+        </p>
+      </div>
+    </motion.article>
   );
-}
+};

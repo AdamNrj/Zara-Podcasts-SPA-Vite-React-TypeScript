@@ -1,14 +1,10 @@
 import React from "react";
-import { createRoot } from "react-dom/client";
-import { RouterProvider } from "react-router-dom";
-import { LoadingProvider } from "./context/LoadingContext";
-import { router } from "./router";
-import "./style.css";
+import ReactDOM from "react-dom/client";
+import App from "./App";
+import "./index.css";
 
-createRoot(document.getElementById("root")!).render(
+ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <LoadingProvider>
-      <RouterProvider router={router} />
-    </LoadingProvider>
+    <App />
   </React.StrictMode>
 );

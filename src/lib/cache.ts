@@ -1,16 +1,38 @@
-export function getWithTTL<T>(key: string, ttlMs: number): T | null {
+interface CacheRecord<T> {
+  value: T;
+  expiry: number;
+}
+
+/**
+ * @param key
+ * @param value
+ * @param ttl
+ */
+export function setCache<T>(key: string, value: T, ttl: number): void {
+  const record: CacheRecord<T> = { value, expiry: Date.now() + ttl };
+  localStorage.setItem(key, JSON.stringify(record));
+}
+
+/**
+ * @param key
+ * @returns
+ */
+export function getCache<T>(key: string): T | null {
+  const raw = localStorage.getItem(key);
+  if (!raw) return null;
+
   try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { at: number; data: T };
-    if (Date.now() - parsed.at > ttlMs) return null;
-    return parsed.data;
+    const record = JSON.parse(raw) as CacheRecord<T>;
+    if (Date.now() > record.expiry) {
+      localStorage.removeItem(key);
+      return null;
+    }
+    return record.value;
   } catch {
     return null;
   }
 }
 
-export function setWithTTL<T>(key: string, data: T) {
-  const payload = JSON.stringify({ at: Date.now(), data });
-  localStorage.setItem(key, payload);
+export function clearCache(key: string): void {
+  localStorage.removeItem(key);
 }

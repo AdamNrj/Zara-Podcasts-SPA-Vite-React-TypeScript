@@ -1,148 +1,146 @@
-import React from "react";
+import { motion } from "framer-motion";
+import { ArrowLeft, RefreshCcw } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { fetchPodcastDetail } from "../api/itunes";
-import Sidebar from "../components/Sidebar";
-import { Table, Td, Th, THead } from "../components/Table";
-import { useLoading } from "../context/LoadingContext";
-import { msToHMS, toDate } from "../lib/format";
+import { Toast } from "../components/Toast";
+import { isEpisode, isPodcast } from "../types/guards";
+import type {
+  Episode,
+  ITunesLookupResponse,
+  PodcastDetail as PodcastDetailModel,
+} from "../types/itunes";
 
 export default function PodcastDetail() {
-  const { podcastId = "" } = useParams();
-  const { start, done } = useLoading();
-  const [pod, setPod] = React.useState<any | null>(null);
-  const [visibleEpisodes, setVisibleEpisodes] = React.useState<any[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const { podcastId } = useParams();
+  const [data, setData] = useState<ITunesLookupResponse | null>(null);
+  const [toast, setToast] = useState({
+    open: false,
+    msg: "",
+    retry: undefined as (() => void) | undefined,
+  });
 
-  // 👉 Primero intenta recuperar la info base desde el cache del Top 100
-  React.useEffect(() => {
-    try {
-      const cachedTop = JSON.parse(
-        localStorage.getItem("top100@podcasts") || "[]"
-      );
-      const found = cachedTop.find((p: any) => p.id === podcastId);
-      if (found) {
-        setPod({
-          id: found.id,
-          title: found.title,
-          author: found.author,
-          image: found.image,
-          description: found.summary || "—",
-          episodes: [],
-        });
-      }
-    } catch {
-      /* nada */
-    }
-  }, [podcastId]);
-
-  // 👉 Luego trae los detalles y episodios de forma progresiva
-  React.useEffect(() => {
+  const loadData = async () => {
     if (!podcastId) return;
-    fetchPodcastDetail(podcastId, start, done)
-      .then((data) => {
-        // Si ya había datos básicos, actualiza con la descripción real
-        setPod((prev) => ({
-          ...prev,
-          ...data,
-          episodes: [],
-        }));
-
-        // Mostrar episodios de a 5 cada 200 ms
-        let i = 0;
-        const interval = setInterval(() => {
-          i += 5;
-          setVisibleEpisodes(data.episodes.slice(0, i));
-          if (i >= data.episodes.length) {
-            clearInterval(interval);
-            setLoading(false);
-          }
-        }, 200);
-
-        // Guardar “recientes”
-        const recent = JSON.parse(
-          localStorage.getItem("recent@podcasts") || "[]"
-        );
-        const exists = recent.find((r: any) => r.id === data.id);
-        const updated = exists
-          ? [exists, ...recent.filter((r: any) => r.id !== data.id)]
-          : [{ id: data.id, title: data.title, image: data.image }, ...recent];
-        localStorage.setItem(
-          "recent@podcasts",
-          JSON.stringify(updated.slice(0, 3))
-        );
-      })
-      .catch((err) => {
-        console.error("Error al obtener podcast:", err);
+    try {
+      const res = await fetchPodcastDetail(podcastId);
+      setData(res);
+    } catch {
+      setToast({
+        open: true,
+        msg: "Error al cargar el podcast.",
+        retry: () => loadData(),
       });
+    }
+  };
+
+  useEffect(() => {
+    loadData();
   }, [podcastId]);
 
-  if (!pod) {
-    // mientras ni siquiera hay card base
+  if (!data)
     return (
-      <div className="fullscreen-loader">
-        <div style={{ display: "flex", gap: "0.4rem" }}>
-          <span className="dot"></span>
-          <span className="dot"></span>
-          <span className="dot"></span>
-        </div>
-        <p className="small">Cargando detalles...</p>
+      <div className="detail-loading">
+        <div
+          className="skel"
+          style={{ width: 200, height: 200, borderRadius: 16 }}
+        />
       </div>
     );
-  }
+
+  const results = data.results;
+  const podcast = results.find(isPodcast) as PodcastDetailModel | undefined;
+  const episodes = results.filter(isEpisode) as Episode[];
+
+  if (!podcast)
+    return (
+      <div className="detail-error">
+        No se encontró información del podcast.
+      </div>
+    );
+
+  const cover = podcast.artworkUrl600 ?? podcast.artworkUrl100 ?? "";
+  const description =
+    podcast.description ?? podcast.collectionExplicitness ?? "";
 
   return (
-    <div className="grid" style={{ gridTemplateColumns: "320px 1fr" }}>
-      <Sidebar
-        id={pod.id}
-        image={pod.image}
-        title={pod.title}
-        author={pod.author}
-        description={pod.description}
-        linkable
-      />
-      <section className="vstack" style={{ gap: "1rem" }}>
-        <div className="card">
-          <strong>
-            Episodios:{" "}
-            {loading
-              ? "cargando..."
-              : visibleEpisodes.length > 0
-              ? visibleEpisodes.length
-              : pod.episodes.length}
-          </strong>
+    <div className="podcast-detail">
+      <motion.aside
+        className="podcast-detail__sidebar"
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.45, ease: "easeOut" }}
+      >
+        <img
+          src={cover}
+          alt={podcast.collectionName}
+          className="podcast-detail__cover"
+        />
+        <h2 className="podcast-detail__title">{podcast.collectionName}</h2>
+        <p className="podcast-detail__artist">by {podcast.artistName}</p>
+        <p className="podcast-detail__desc">{description}</p>
+        <hr className="divider" />
+        <Link
+          to={`/`}
+          className="btn-flat"
+          style={{ width: "90%", justifyContent: "center" }}
+        >
+          <ArrowLeft size={16} /> Volver
+        </Link>
+      </motion.aside>
+      <section className="podcast-detail__main">
+        <div className="podcast-detail__controls">
+          <button className="btn-flat" onClick={loadData}>
+            <RefreshCcw size={16} />
+            Actualizar
+          </button>
         </div>
-        <div className="card">
-          {visibleEpisodes.length === 0 && loading ? (
-            <p className="small">Cargando episodios...</p>
-          ) : (
-            <Table>
-              <THead>
-                <Th>Título</Th>
-                <Th>Fecha</Th>
-                <Th>Duración</Th>
-              </THead>
-              <tbody>
-                {visibleEpisodes.map((e: any) => (
-                  <tr key={e.id}>
-                    <Td>
-                      <Link
-                        className="link"
-                        to={`/podcast/${pod.id}/episode/${encodeURIComponent(
-                          e.id
-                        )}`}
-                      >
-                        {e.title}
-                      </Link>
-                    </Td>
-                    <Td>{toDate(e.date)}</Td>
-                    <Td>{msToHMS(e.durationMs)}</Td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          )}
+
+        <h3 className="podcast-detail__episodes-title">
+          Episodios <span>({episodes.length})</span>
+        </h3>
+
+        <div className="table-wrapper">
+          <table className="podcast-table">
+            <thead>
+              <tr>
+                <th>Título</th>
+                <th>Fecha</th>
+                <th>Duración</th>
+              </tr>
+            </thead>
+            <tbody>
+              {episodes.map((ep) => (
+                <tr key={ep.trackId}>
+                  <td>
+                    <Link to={`/podcast/${podcastId}/episode/${ep.trackId}`}>
+                      {ep.trackName}
+                    </Link>
+                  </td>
+                  <td>{new Date(ep.releaseDate).toLocaleDateString()}</td>
+                  <td>{formatMs(ep.trackTimeMillis)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </section>
+
+      <Toast
+        open={toast.open}
+        message={toast.msg}
+        onClose={() => setToast({ open: false, msg: "", retry: undefined })}
+        onRetry={toast.retry}
+      />
     </div>
   );
+}
+
+function formatMs(n?: number) {
+  if (!n) return "—";
+  const m = Math.floor(n / 60000);
+  const s = Math.floor((n % 60000) / 1000)
+    .toString()
+    .padStart(2, "0");
+  return `${m}:${s}`;
 }

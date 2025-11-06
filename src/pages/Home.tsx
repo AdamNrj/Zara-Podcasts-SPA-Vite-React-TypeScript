@@ -1,131 +1,118 @@
-import React from "react";
-import { Link } from "react-router-dom";
-import { fetchTop100 } from "../api/itunes";
-import PodcastCard from "../components/PodcastCard";
-import { useLoading } from "../context/LoadingContext";
+import { Search } from "lucide-react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { PodcastCard } from "../components/PodcastCard";
+import { SelectOverlay } from "../components/SelectOverlay";
+import { Toast } from "../components/Toast";
+import { usePodcasts } from "../context";
+import type { ITunesEntry } from "../types/itunes";
+
+function normalize(str: string) {
+  return str
+    ?.toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .trim();
+}
 
 export default function Home() {
-  const { start, done } = useLoading();
-  const [all, setAll] = React.useState<any[]>([]);
-  const [visible, setVisible] = React.useState<any[]>([]);
-  const [q, setQ] = React.useState("");
-  const [loading, setLoading] = React.useState(true);
+  const { podcasts, loading } = usePodcasts();
 
-  React.useEffect(() => {
-    (async () => {
-      try {
-        start();
-        const data = await fetchTop100(start, done);
-        setAll(data);
-        setVisible([]);
-        setLoading(true);
+  const [search, setSearch] = useState(
+    () => localStorage.getItem("lastSearch") || ""
+  );
 
-        let i = 0;
-        const interval = setInterval(() => {
-          i += 8;
-          setVisible((prev) => data.slice(0, i));
-          if (i >= data.length) {
-            clearInterval(interval);
-            setLoading(false);
-          }
-        }, 200);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        done();
-      }
-    })();
-  }, []);
+  const deferred = useDeferredValue(search);
 
-  const recent = React.useMemo(() => {
-    try {
-      return JSON.parse(localStorage.getItem("recent@podcasts") || "[]");
-    } catch {
-      return [];
-    }
-  }, []);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [toast, setToast] = useState({
+    open: false,
+    msg: "",
+    retry: undefined as (() => void) | undefined,
+  });
 
-  const filtered = React.useMemo(() => {
-    const query = q.trim().toLowerCase();
-    if (!query) return visible;
-    return visible.filter(
-      (p) =>
-        p.title.toLowerCase().includes(query) ||
-        p.author.toLowerCase().includes(query)
-    );
-  }, [visible, q]);
+  const filtered = useMemo(() => {
+    const q = normalize(deferred);
+    if (!q) return [...podcasts];
+    return podcasts.filter((p) => {
+      const title = normalize(p["im:name"]?.label ?? "");
+      const author = normalize(p["im:artist"]?.label ?? "");
+      return title.includes(q) || author.includes(q);
+    });
+  }, [podcasts, deferred]);
 
-  // 👉 este return puede ir después de todos los hooks
-  if (loading && visible.length === 0) {
-    return (
-      <div className="fullscreen-loader">
-        <div style={{ display: "flex", gap: "0.4rem" }}>
-          <span className="dot"></span>
-          <span className="dot"></span>
-          <span className="dot"></span>
-        </div>
-        <p className="small">Cargando podcasts...</p>
-      </div>
-    );
-  }
+  useEffect(() => {
+    localStorage.setItem("lastSearch", search);
+  }, [search]);
 
   return (
-    <div className="vstack" style={{ gap: "1.5rem" }}>
-      <div
-        className="hstack"
-        style={{ justifyContent: "flex-end", gap: "1rem" }}
-      >
-        <span className="badge">{filtered.length}</span>
+    <div className="home">
+      <div className="search-bar search-bar--lg">
+        <Search size={18} className="search-bar__icon" />
         <input
-          className="input"
-          placeholder="Filtrar podcasts..."
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Buscar podcasts…"
+          aria-label="Buscar podcasts"
         />
       </div>
 
-      {recent.length > 0 && (
-        <div className="vstack" style={{ gap: ".5rem" }}>
-          <strong>Últimos vistos</strong>
-          <div className="hstack" style={{ overflowX: "auto", gap: "1rem" }}>
-            {recent.map((r: any) => (
-              <Link
-                key={r.id}
-                to={`/podcast/${r.id}`}
-                style={{ textDecoration: "none", color: "inherit" }}
-              >
-                <img
-                  src={r.image}
-                  alt={r.title}
-                  style={{
-                    width: 80,
-                    height: 80,
-                    borderRadius: "50%",
-                    objectFit: "cover",
-                    border: "1px solid #e6e6e6",
-                  }}
-                />
-                <p className="small" style={{ textAlign: "center", width: 80 }}>
-                  {r.title}
-                </p>
-              </Link>
-            ))}
-          </div>
+      {loading && (
+        <div className="cards-grid">
+          {Array.from({ length: 12 }).map((_, i) => (
+            <div key={i} className="card-skel" />
+          ))}
         </div>
       )}
 
-      <div className="grid cards" style={{ marginTop: "1rem" }}>
-        {filtered.map((p) => (
-          <div key={p.id}>
-            <PodcastCard
-              id={p.id}
-              image={p.image}
-              title={p.title}
-              author={p.author}
-            />
+      {!loading && (
+        <>
+          <div className="cards-grid cards-grid--stable">
+            {filtered.map((p: ITunesEntry) => {
+              const id = p.id.attributes["im:id"];
+              const title = p["im:name"].label;
+              const artist = p["im:artist"].label;
+              const img =
+                p["im:image"]?.[2]?.label ??
+                p["im:image"]?.[1]?.label ??
+                p["im:image"]?.[0]?.label ??
+                "";
+
+              return (
+                <PodcastCard
+                  key={id}
+                  podcast={p}
+                  onClick={() => setOpenId(id)}
+                  img={img}
+                  title={title}
+                  artist={artist}
+                />
+              );
+            })}
           </div>
-        ))}
-      </div>
+
+          {filtered.length === 0 && (
+            <div className="empty-message">
+              No encontramos resultados para “{search}”.
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Overlay de selección */}
+      <SelectOverlay
+        openId={openId}
+        onClose={() => setOpenId(null)}
+        onError={(msg, retry) => setToast({ open: true, msg, retry })}
+        podcasts={podcasts}
+      />
+
+      {/* Toast de error */}
+      <Toast
+        open={toast.open}
+        message={toast.msg}
+        onClose={() => setToast({ open: false, msg: "", retry: undefined })}
+        onRetry={toast.retry}
+      />
     </div>
   );
 }
